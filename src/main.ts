@@ -3,14 +3,22 @@ import { AppModule } from './app.module';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
 import { HttpException, HttpStatus } from '@nestjs/common';
+import helmet from 'helmet';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  app.use(helmet());
+
+  // app.enableCors({
+  //   origin: true,
+  //   credentials: true,
+  // });
+
   app.enableCors({
-    origin: true,
+    origin: ['http://localhost:3000', 'http://localhost:5173'], // ← 네 프론트 주소만!
     credentials: true,
-  });
+  })
 
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
 

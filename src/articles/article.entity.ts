@@ -18,6 +18,10 @@ export class Article {
   @Column('text')
   body: string;
 
+  @Column({ default: false })
+  isHidden: boolean;
+
+
   @Column('simple-array', { nullable: true })
   tagList: string[];
 
@@ -30,7 +34,7 @@ export class Article {
 
   @ManyToMany(() => User)
   @JoinTable({
-    name: 'article_favorites', // ← favorites를 article_favorites로!
+    name: 'article_favorites',
     joinColumn: { name: 'articleId', referencedColumnName: 'id' },
     inverseJoinColumn: { name: 'userId', referencedColumnName: 'id' },
   })

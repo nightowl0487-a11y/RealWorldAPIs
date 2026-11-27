@@ -7,10 +7,10 @@ export class AdminGuard implements CanActivate {
     const user = request.user;
 
     if (!user) {
-      throw new ForbiddenException('로그인이 필요합니다.');
+      throw new ForbiddenException('Login is required!');
     }
     if (user.role !== 'admin') {
-      throw new ForbiddenException('관리자만 접근 가능합니다.');
+      throw new ForbiddenException('Accessible only to administrators.');
     }
     return true;
   }

@@ -9,18 +9,18 @@ export class ArticlesController {
   constructor(private articlesService: ArticlesService) {}
 
   @Get('tags')
-  @ApiOperation({ summary: '태그 목록 (articles/tags)', description: '모든 글에 있는 tagList를 모아서 중복 없이 반환합니다. 프론트엔드 Popular Tags 표시용.' })
+  @ApiOperation({ summary: '태그목록 (articles/tags)', description: '모든 기사에 있는 tagList를 중복 없이 반환. frontend Popular Tags 표시용.' })
   findTags() { 
     return this.articlesService.findTags(); 
   }
 
   @Get()
-  @ApiOperation({ summary: '글 목록 조회', description: '모든 글을 최신순으로 조회합니다. Query로 tag, author, favorited, limit, offset 필터가 가능합니다. 예: /articles?tag=dragons&author=hong&limit=10&offset=0' })
-  @ApiQuery({ name: 'tag', required: false, description: '태그 필터, 예: dragons' })
-  @ApiQuery({ name: 'author', required: false, description: '작성자 username 필터, 예: hong (My Posts용)' })
-  @ApiQuery({ name: 'favorited', required: false, description: '즐겨찾기한 user의 username 필터 (Favorited Posts용)' })
-  @ApiQuery({ name: 'limit', required: false, description: '한 번에 몇 개 가져올지 (기본 20)' })
-  @ApiQuery({ name: 'offset', required: false, description: '몇 개 건너뛸지 (기본 0, 페이징용)' })
+  @ApiOperation({ summary: '글 목록 filter', description: '모든 글을 최신순으로 filter한다. Query로 tag, author, favorited, limit, offset filter가 가능합니다. ex: /articles?tag=dragons&author=hong&limit=10&offset=0' })
+  @ApiQuery({ name: 'tag', required: false, description: 'tag filter, 예: dragons' })
+  @ApiQuery({ name: 'author', required: false, description: '작성자 username filter, ex: hong (My Posts용)' })
+  @ApiQuery({ name: 'favorited', required: false, description: '즐겨찾기한 user의 username filter (Favorited Posts용)' })
+  @ApiQuery({ name: 'limit', required: false, description: '한번에 몇개 가져올지 설정 (default 20)' })
+  @ApiQuery({ name: 'offset', required: false, description: '몇개 건너뛸지 (default 0, nagination 용)' })
   findAll(@Query() query: any, @Request() req: any) {
     const userId = req.user?.id;
     return this.articlesService.findAll(query, userId);
@@ -29,7 +29,7 @@ export class ArticlesController {
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard)
   @Get('feed')
-  @ApiOperation({ summary: '팔로우 피드', description: '내가 팔로우한 유저들이 쓴 글만 보여줍니다. follows 테이블에서 내 followerId로 followingId를 찾아서 그 사람들의 글만 필터링합니다. 팔로우한 사람이 없으면 빈 배열을 반환합니다. 토큰 필수!' })
+  @ApiOperation({ summary: '팔로우 피드', description: '내가 follow한 user들이 쓴 글만 보여줍니다. follows table에서 나의 followerId로 찾아서 그 사람들의 글만 filter합니다. follow한 사람이 없으면 empty array 반환합니다. token required!' })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'offset', required: false })
   getFeed(@Request() req: any, @Query() query: any) { 
