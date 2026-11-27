@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('users')
 export class User {
@@ -6,20 +6,29 @@ export class User {
   id: string;
 
   @Column({ unique: true })
-  username: string;
+  email: string;
 
   @Column({ unique: true })
-  email: string;
+  username: string;
 
   @Column()
   password: string;
-
-  @CreateDateColumn()
-  createdAt: Date;
 
   @Column({ nullable: true })
   bio: string;
 
   @Column({ nullable: true })
   image: string;
+
+  @Column({ default: 'user' })
+  role: 'admin' | 'user';
+
+  @Column({ default: false })
+  isBlocked: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }

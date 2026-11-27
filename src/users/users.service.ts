@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -7,7 +7,6 @@ import { SignUpDto } from './sign-up.dto';
 import { LoginDto } from './login-dto';
 import * as bcrypt from 'bcrypt';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { ConflictException } from '@nestjs/common'; // 맨 위에 추가!
 
 @Injectable()
 export class UsersService {
@@ -18,33 +17,37 @@ export class UsersService {
   ) { }
 
   async signUp(dto: SignUpDto) {
-    // 1. 중복 체크 - 이메일
     const emailExists = await this.repo.findOne({ where: { email: dto.email } });
     if (emailExists) {
       throw new ConflictException('Email already exists');
     }
 
-    // 2. 중복 체크 - 유저네임
     const usernameExists = await this.repo.findOne({ where: { username: dto.username } });
     if (usernameExists) {
       throw new ConflictException('Username already exists');
     }
 
-    // 3. 비밀번호 해싱
     const hashedPassword = await bcrypt.hash(dto.password, 10);
-    const user = this.repo.create({
+
+    // 첫 번째 가입자는 admin!
+    const userCount = await this.repo.count();
+
+    const user: any = this.repo.create({
       username: dto.username,
       email: dto.email,
       password: hashedPassword,
-    });
-
+      bio: null,
+      image: null,
+      role: userCount === 0 ? 'admin' : 'user',
+      isBlocked: false,
+    } as any);
     await this.repo.save(user);
 
-    // 4. 토큰까지 같이 주기 (RealWorld 정석)
     const token = this.jwtService.sign({
       id: user.id,
       email: user.email,
       username: user.username,
+      role: user.role,
     });
 
     return {
@@ -54,12 +57,13 @@ export class UsersService {
         bio: null,
         image: null,
         token,
+        role: user.role,
       },
     };
   }
-  
+
   async login(dto: LoginDto) {
-    const user = await this.repo.findOne({
+    const user: any = await this.repo.findOne({
       where: { email: dto.email },
       select: {
         id: true,
@@ -68,11 +72,17 @@ export class UsersService {
         password: true,
         bio: true,
         image: true,
-      },
+        role: true,
+        isBlocked: true,
+      } as any,
     });
 
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+
+    if (user.isBlocked) {
+      throw new ForbiddenException('차단된 계정입니다. 관리자에게 문의하세요.');
     }
 
     const isMatch = await bcrypt.compare(dto.password, user.password);
@@ -84,14 +94,15 @@ export class UsersService {
       id: user.id,
       email: user.email,
       username: user.username,
+      role: user.role,
     });
 
     return {
       user: {
         email: user.email,
         username: user.username,
-        bio: (user as any).bio || null,
-        image: (user as any).image || null,
+        bio: user.bio || null,
+        image: user.image || null,
         token,
       },
     };
@@ -106,7 +117,12 @@ export class UsersService {
         username: user.username,
         bio: (user as any).bio || null,
         image: (user as any).image || null,
-        token: this.jwtService.sign({ id: user.id, email: user.email, username: user.username }),
+        token: this.jwtService.sign({
+          id: user.id,
+          email: user.email,
+          username: user.username,
+          role: (user as any).role
+        }),
       },
     };
   }
@@ -129,9 +145,13 @@ export class UsersService {
         username: user.username,
         bio: (user as any).bio || null,
         image: (user as any).image || null,
-        token: this.jwtService.sign({ id: user.id, email: user.email, username: user.username }),
+        token: this.jwtService.sign({
+          id: user.id,
+          email: user.email,
+          username: user.username,
+          role: (user as any).role
+        }),
       },
     };
   }
-
 }

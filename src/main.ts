@@ -1,33 +1,46 @@
 import { NestFactory } from '@nestjs/core';
-import { AppModule, ObserveInstrument } from './app.module';
+import { AppModule } from './app.module';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
+import { HttpException, HttpStatus } from '@nestjs/common';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
-    instrument: ObserveInstrument,
-  });
+  const app = await NestFactory.create(AppModule);
 
   app.enableCors({
-    origin: true, // 모든 origin 허용
+    origin: true,
     credentials: true,
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    allowedHeaders: 'Content-Type, Accept, Authorization',
   });
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
 
+  // ★★★ 모든 에러를 잡아서 500 대신 깔끔하게 반환! ★★★
+  app.useGlobalFilters({
+    catch(exception: any, host: any) {
+      const ctx = host.switchToHttp();
+      const response = ctx.getResponse();
+
+      if (exception instanceof HttpException) {
+        const status = exception.getStatus();
+        const message = exception.getResponse();
+        return response.status(status).json(message);
+      }
+
+      console.error('Unhandled Error:', exception);
+      return response.status(HttpStatus.BAD_REQUEST).json({
+        message: exception.message || 'Internal error',
+        error: 'Bad Request',
+        statusCode: 400,
+      });
+    },
+  } as any);
+
+  // ★★★ Swagger 설정! 이게 없으면 /api 404! ★★★
   const config = new DocumentBuilder()
-    .setTitle('My Backend API')
-    .setDescription('API document')
+    .setTitle('RealWorld API')
+    .setDescription('RealWorld 20 APIs + Admin APIs')
     .setVersion('1.0')
-    .addBearerAuth( // <- Authrization button add
+    .addBearerAuth(
       { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       'access-token',
     )
@@ -36,6 +49,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, document);
 
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(3000, '0.0.0.0');
+  console.log(`Swagger running on http://localhost:3000/api`);
 }
-void bootstrap();
+bootstrap();

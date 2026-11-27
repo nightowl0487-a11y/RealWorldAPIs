@@ -1,3 +1,4 @@
+import { AdminModule } from './admin/admin.module'; 
 import { Module } from '@nestjs/common';
 import { createObserveModule } from '@nestjs/observe';
 import { ConfigModule } from '@nestjs/config';
@@ -10,6 +11,7 @@ import { CommentsModule } from './comments/comments.module';
 import { ProfilesModule } from './profiles/profiles.module'; // import
 import { FavoritesModule } from './favorites/favorites.module';
 import { TagsModule } from './tags/tags.module';
+
 
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -35,6 +37,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'my-backend',
     }),
+    AdminModule,
     UsersModule,
     ArticlesModule,
     CommentsModule,

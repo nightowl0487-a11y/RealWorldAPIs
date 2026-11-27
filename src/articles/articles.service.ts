@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { Article } from './article.entity';
@@ -10,15 +10,16 @@ export class ArticlesService {
     @InjectRepository(Article)
     private articlesRepo: Repository<Article>,
     private dataSource: DataSource,
-  ) {}
+  ) { }
 
   private slugify(title: string) {
     return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
 
-  async findAll(query?: any) {
+  async findAll(query?: any, currentUserId?: any) {
     const qb = this.articlesRepo.createQueryBuilder('article');
     qb.leftJoinAndSelect('article.author', 'author');
+    qb.leftJoinAndSelect('article.favoritedBy', 'favoritedBy'); // favoritedBy도 같이 불러와야 Count 셀 수 있어!
 
     if (query?.tag) {
       qb.andWhere('article.tagList LIKE :tag', { tag: `%${query.tag}%` });
@@ -40,11 +41,18 @@ export class ArticlesService {
 
     const articles = await qb.getMany();
 
-    articles.forEach((a) => {
-      if (a.author) delete (a.author as any).password;
+    // ★★★ 여기서 favorited, favoritesCount 만드는 곳! ★★★
+    const mappedArticles = articles.map((article: any) => {
+      if (article.author) delete (article.author as any).password;
+
+      return {
+        ...article,
+        favorited: currentUserId ? article.favoritedBy?.some((u: any) => String(u.id) === String(currentUserId)) : false,
+        favoritesCount: article.favoritedBy?.length || 0,
+      };
     });
 
-    return { articles, articlesCount: totalCount };
+    return { articles: mappedArticles, articlesCount: totalCount };
   }
 
   async findTags() {
@@ -59,7 +67,7 @@ export class ArticlesService {
   }
 
   async findOne(slug: string) {
-    const article = await this.articlesRepo.findOne({ 
+    const article = await this.articlesRepo.findOne({
       where: { slug },
       relations: { author: true }
     });
@@ -67,15 +75,26 @@ export class ArticlesService {
     if (article.author) delete (article.author as any).password;
     return { article };
   }
+async create(dto: CreateArticleDto, authorId: any) {
+  if (!dto) throw new BadRequestException('article 데이터 없음');
+  if (!dto.title) throw new BadRequestException('title 필수');
+  if (!dto.description) throw new BadRequestException('description 필수');
+  if (!dto.body) throw new BadRequestException('body 필수');
 
-  async create(dto: CreateArticleDto, authorId: any) {
-    if (!dto) {
-      throw new BadRequestException('article 데이터가 없습니다. { article: { title, description, body } } 형식으로 보내세요.');
-    }
-    if (!dto.title) throw new BadRequestException('title은 필수입니다.');
-    if (!dto.description) throw new BadRequestException('description은 필수입니다.');
-    if (!dto.body) throw new BadRequestException('body는 필수입니다.');
+  // ★★★ author가 진짜 있는지 체크! ★★★
+  const author = await this.dataSource.getRepository('users').findOne({ where: { id: authorId } } as any);
+  // 또는
+  // const author = await this.articlesRepo.manager.getRepository(User).findOne({ where: { id: authorId } });
+  
+  if (!author) {
+    throw new NotFoundException(`작성자 ID ${authorId}가 users 테이블에 없습니다. 다시 로그인하세요.`);
+  }
 
+  if ((author as any).isBlocked) {
+    throw new ForbiddenException('차단된 계정은 글을 쓸 수 없습니다.');
+  }
+
+  try {
     const slug = this.slugify(dto.title) + '-' + Date.now();
     const article = this.articlesRepo.create({
       slug,
@@ -84,19 +103,33 @@ export class ArticlesService {
       body: dto.body,
       tagList: dto.tagList || [],
       authorId,
-    });
-    await this.articlesRepo.save(article);
-    const saved = await this.articlesRepo.findOne({ 
-      where: { id: article.id },
+    } as any);
+
+    await this.articlesRepo.save(article as any);
+    
+    const saved: any = await this.articlesRepo.findOne({ 
+      where: { id: (article as any).id },
       relations: { author: true }
     });
-    if (saved?.author) delete (saved.author as any).password;
+    if (saved?.author) delete saved.author.password;
     return { article: saved };
+    
+  } catch (error: any) {
+    // ★★★ DB 에러를 잡아서 400으로 변환! ★★★
+    if (error.code === '23503') { // PostgreSQL foreign key violation
+      throw new BadRequestException(`Foreign key 에러: authorId ${authorId}가 존재하지 않습니다. 토큰이 만료됐을 수 있습니다. 다시 로그인하세요.`);
+    }
+    if (error.code === '23505') { // unique violation
+      throw new ConflictException('이미 존재하는 slug입니다.');
+    }
+    // 그 외 에러는 그대로 던지지만, 서버는 안 죽어!
+    throw new BadRequestException(error.message || '글 작성 실패');
   }
+}
 
   async update(slug: string, dto: any, userId: any) {
     if (!dto) throw new BadRequestException('수정할 데이터가 없습니다.');
-    
+
     const article = await this.articlesRepo.findOne({ where: { slug }, relations: { author: true } });
     if (!article) throw new NotFoundException('Article not found');
     if (String(article.authorId) !== String(userId)) throw new ForbiddenException('작성자가 아닙니다');
