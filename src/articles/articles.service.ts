@@ -4,6 +4,7 @@ import { Repository, DataSource } from 'typeorm';
 import { Article } from './article.entity';
 import { CreateArticleDto } from './dto/create-article.dto';
 
+
 @Injectable()
 export class ArticlesService {
   constructor(
@@ -75,86 +76,111 @@ export class ArticlesService {
     if (article.author) delete (article.author as any).password;
     return { article };
   }
-async create(dto: CreateArticleDto, authorId: any) {
-  if (!dto) throw new BadRequestException('article 데이터 없음');
-  if (!dto.title) throw new BadRequestException('title 필수');
-  if (!dto.description) throw new BadRequestException('description 필수');
-  if (!dto.body) throw new BadRequestException('body 필수');
+  async create(dto: CreateArticleDto, authorId: any) {
+    if (!dto) throw new BadRequestException('article 데이터 없음');
+    if (!dto.title) throw new BadRequestException('title 필수');
+    if (!dto.description) throw new BadRequestException('description 필수');
+    if (!dto.body) throw new BadRequestException('body 필수');
 
-  // ★★★ author가 진짜 있는지 체크! ★★★
-  const author = await this.dataSource.getRepository('users').findOne({ where: { id: authorId } } as any);
-  // 또는
-  // const author = await this.articlesRepo.manager.getRepository(User).findOne({ where: { id: authorId } });
-  
-  if (!author) {
-    throw new NotFoundException(`작성자 ID ${authorId}가 users 테이블에 없습니다. 다시 로그인하세요.`);
-  }
+    try {
+      // ★ author 체크도 try 안에! ★
+      const author: any = await this.dataSource.getRepository('users' as any).findOne({ where: { id: authorId } } as any);
 
-  if ((author as any).isBlocked) {
-    throw new ForbiddenException('차단된 계정은 글을 쓸 수 없습니다.');
-  }
+      if (!author) {
+        throw new NotFoundException(`작성자 ID ${authorId}가 users 테이블에 없습니다. 다시 로그인하세요.`);
+      }
 
-  try {
-    const slug = this.slugify(dto.title) + '-' + Date.now();
-    const article = this.articlesRepo.create({
-      slug,
-      title: dto.title,
-      description: dto.description,
-      body: dto.body,
-      tagList: dto.tagList || [],
-      authorId,
-    } as any);
+      if (author.isBlocked) {
+        throw new ForbiddenException('차단된 계정은 글을 쓸 수 없습니다.');
+      }
 
-    await this.articlesRepo.save(article as any);
-    
-    const saved: any = await this.articlesRepo.findOne({ 
-      where: { id: (article as any).id },
-      relations: { author: true }
-    });
-    if (saved?.author) delete saved.author.password;
-    return { article: saved };
-    
-  } catch (error: any) {
-    // ★★★ DB 에러를 잡아서 400으로 변환! ★★★
-    if (error.code === '23503') { // PostgreSQL foreign key violation
-      throw new BadRequestException(`Foreign key 에러: authorId ${authorId}가 존재하지 않습니다. 토큰이 만료됐을 수 있습니다. 다시 로그인하세요.`);
+      const slug = this.slugify(dto.title) + '-' + Date.now();
+      const article: any = this.articlesRepo.create({
+        slug,
+        title: dto.title,
+        description: dto.description,
+        body: dto.body,
+        tagList: dto.tagList || [],
+        authorId,
+      } as any);
+
+      await this.articlesRepo.save(article);
+
+      const saved: any = await this.articlesRepo.findOne({
+        where: { id: article.id },
+        relations: { author: true }
+      });
+      if (saved?.author) delete saved.author.password;
+      return { article: saved };
+
+    } catch (error: any) {
+      // 우리가 의도적으로 던진 에러는 그대로!
+      if (error instanceof NotFoundException || error instanceof ForbiddenException || error instanceof BadRequestException) {
+        throw error;
+      }
+      // ★ DB 에러 잡기! ★
+      if (error.code === '23503') {
+        throw new BadRequestException(`Foreign key 에러: authorId ${authorId}가 존재하지 않습니다. 토큰이 만료됐을 수 있습니다. 다시 로그인하세요.`);
+      }
+      if (error.code === '23505') {
+        throw new ConflictException('이미 존재하는 slug입니다.');
+      }
+      console.error('Create article error:', error);
+      throw new BadRequestException(error.message || '글 작성 실패');
     }
-    if (error.code === '23505') { // unique violation
-      throw new ConflictException('이미 존재하는 slug입니다.');
-    }
-    // 그 외 에러는 그대로 던지지만, 서버는 안 죽어!
-    throw new BadRequestException(error.message || '글 작성 실패');
   }
-}
-
   async update(slug: string, dto: any, userId: any) {
     if (!dto) throw new BadRequestException('수정할 데이터가 없습니다.');
 
-    const article = await this.articlesRepo.findOne({ where: { slug }, relations: { author: true } });
-    if (!article) throw new NotFoundException('Article not found');
-    if (String(article.authorId) !== String(userId)) throw new ForbiddenException('작성자가 아닙니다');
+    try {
+      const article: any = await this.articlesRepo.findOne({
+        where: { slug },
+        relations: { author: true }
+      } as any);
 
-    if (dto.title) {
-      article.title = dto.title;
-      article.slug = this.slugify(dto.title) + '-' + Date.now();
+      if (!article) throw new NotFoundException('Article not found');
+      if (String(article.authorId) !== String(userId)) throw new ForbiddenException('작성자가 아닙니다');
+
+      if (dto.title) {
+        article.title = dto.title;
+        article.slug = this.slugify(dto.title) + '-' + Date.now();
+      }
+      if (dto.description) article.description = dto.description;
+      if (dto.body) article.body = dto.body;
+      if (dto.tagList) article.tagList = dto.tagList;
+
+      await this.articlesRepo.save(article);
+      if (article.author) delete (article.author as any).password;
+      return { article };
+
+    } catch (error: any) {
+      if (error instanceof NotFoundException || error instanceof ForbiddenException || error instanceof BadRequestException) {
+        throw error;
+      }
+      if (error.code === '23505') {
+        throw new ConflictException('이미 존재하는 slug입니다.');
+      }
+      console.error('Update article error:', error);
+      throw new BadRequestException(error.message || '글 수정 실패');
     }
-    if (dto.description) article.description = dto.description;
-    if (dto.body) article.body = dto.body;
-    if (dto.tagList) article.tagList = dto.tagList;
-
-    await this.articlesRepo.save(article);
-    if (article.author) delete (article.author as any).password;
-    return { article };
   }
-
   async delete(slug: string, userId: any) {
-    const article = await this.articlesRepo.findOne({ where: { slug } });
-    if (!article) throw new NotFoundException('Article not found');
-    if (String(article.authorId) !== String(userId)) throw new ForbiddenException('작성자가 아닙니다');
-    await this.articlesRepo.remove(article);
-    return { message: '삭제 성공' };
-  }
+    try {
+      const article: any = await this.articlesRepo.findOne({ where: { slug } } as any);
+      if (!article) throw new NotFoundException('Article not found');
+      if (String(article.authorId) !== String(userId)) throw new ForbiddenException('작성자가 아닙니다');
 
+      await this.articlesRepo.remove(article);
+      return { message: '삭제 성공' };
+
+    } catch (error: any) {
+      if (error instanceof NotFoundException || error instanceof ForbiddenException) {
+        throw error;
+      }
+      console.error('Delete article error:', error);
+      throw new BadRequestException(error.message || '글 삭제 실패');
+    }
+  }
   async getFeed(userId: any, query: any) {
     const follows = await this.dataSource
       .createQueryBuilder()
