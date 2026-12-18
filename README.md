@@ -1,4 +1,4 @@
-# RealWorldAPIs built by "Lucas Ong with Felis Max"
+# RealWorldAPIs built by "Lucas Ong"
 
 ### A Modular REST API Backend Built with NestJS, TypeScript & PostgreSQL
 
